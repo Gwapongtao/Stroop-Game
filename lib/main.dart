@@ -1,7 +1,7 @@
 // ============================================================================
 //  Stroop Game - phone app (Flutter)
 //
-//  The phone is the game screen. It joins the ESP32's Wi-Fi ("STROOP-GAME"),
+//  The phone is the game screen. It joins the ESP32's Wi-Fi ("STROOP GAME"),
 //  connects to ws://192.168.4.1:81, and shows whatever the ESP32 sends.
 //  All the game rules run on the ESP32; the buttons on the board are the
 //  controls. The gear icon opens Settings (round length, Modifier Lab
@@ -10,7 +10,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' show Random;
+import 'dart:math' show Random, pi, cos, sin;
 
 import 'package:app_settings/app_settings.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -21,7 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Address of the ESP32 game board.
 const String kBoardUrl = 'ws://192.168.4.1:81';
-const String kWifiName = 'STROOP-GAME';
+const String kWifiName = 'STROOP GAME';
 const String kWifiPassword = 'stroop123';
 
 /// Password for clearing the leaderboards (Settings > Clear leaderboards).
@@ -38,7 +38,7 @@ const double kVoiceSpeed = 1.4;             // voice talking speed: 1.0 = origin
 // Colors (the six answer colors match the arcade buttons)
 const Map<String, Color> kInk = {
   'red': Color(0xFFE2483D),
-  'blue': Color(0xFF2F6FE0),
+  'brown': Color(0xFF7A4B24),
   'green': Color(0xFF1F9E57),
   'pink': Color(0xFFE8459B),
   'orange': Color(0xFFEE7A12),
@@ -52,6 +52,7 @@ const Color kTimeColor = Color(0xFF5054D6);
 const Color kOkColor = Color(0xFF10B981);
 const Color kBadColor = Color(0xFFE2483D);
 const Color kReverse = Color(0xFF8B3FD4);
+const Color kAccent = Color(0xFF2F6FE0); // app blue (Wi-Fi icon, text-field border); not a game color
 
 /// Opens Android's Wi-Fi list on top of the app (Android 10+), or the Wi-Fi settings on older phones.
 Future<void> openWifi() async {
@@ -80,6 +81,15 @@ double uiScale(BuildContext context) {
 
 extension AdaptiveSize on BuildContext {
   double sc(double v) => v * uiScale(this);
+}
+
+/// Screen background. In the Modifier Lab the ESP32 can send a background
+/// color ("bg") for the word: level 1 = pale tint ... level 4 = full color.
+Color screenBackground(Map<String, dynamic>? item) {
+  final ink = item == null ? null : kInk[asStr(item['bg'])];
+  if (ink == null) return kScreenBg;
+  final level = asInt(item!['bgLevel'], 1).clamp(1, 4).toInt();
+  return Color.lerp(kScreenBg, ink, const [0.0, 0.25, 0.45, 0.7, 1.0][level])!;
 }
 
 /// Opens the Bluetooth settings (to pair a Bluetooth speaker).
@@ -779,7 +789,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     if (_inBackground) voices.stopAll();
     if (state == AppLifecycleState.resumed) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky); // full screen again
-      board.retryNow(); // e.g. just joined STROOP-GAME in the Wi-Fi list
+      board.retryNow(); // e.g. just joined STROOP GAME in the Wi-Fi list
     }
   }
 
@@ -860,11 +870,17 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     final screen = asStr(s['screen'], 'menu');
     final item = s['item'] is Map ? asMap(s['item']) : null;
     final k = uiScale(context);
+    final bg = screenBackground(screen == 'game' ? item : null);
 
     return Scaffold(
+      backgroundColor: bg,
       // The game draws its own text sizes (scaled by uiScale), so the phone's
       // "font size" setting must not enlarge them a second time.
-      body: MediaQuery(
+      // AnimatedContainer: the Lab background changes color quickly with each word.
+      body: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        color: bg,
+        child: MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
         child: SafeArea(
           child: Stack(
@@ -914,6 +930,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -958,7 +975,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconCircleButton(icon: Icons.wifi, color: kInk['blue']!, tooltip: 'Wi-Fi', onTap: openWifi),
+                IconCircleButton(icon: Icons.wifi, color: kAccent, tooltip: 'Wi-Fi', onTap: openWifi),
                 SizedBox(width: 48 * k),
                 IconCircleButton(icon: Icons.bluetooth, color: kTimeColor, tooltip: 'Bluetooth', onTap: openBluetooth),
               ],
@@ -1017,7 +1034,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12 * k),
-                    borderSide: BorderSide(color: kInk['blue']!, width: 2),
+                    borderSide: const BorderSide(color: kAccent, width: 2),
                   ),
                 ),
               ),
@@ -1051,7 +1068,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                 SizedBox(width: 16 * k),
                 const ModeCard(color: Color(0xFFE2483D), button: 'RED', name: 'High-Conflict'),
                 SizedBox(width: 16 * k),
-                const ModeCard(color: Color(0xFF2F6FE0), button: 'BLUE', name: 'Modifier Lab'),
+                const ModeCard(color: Color(0xFF7A4B24), button: 'BROWN', name: 'Modifier Lab'),
               ],
             ),
           ],
@@ -1067,6 +1084,8 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         ? 'HIGH-CONFLICT  ·  LEVEL ${asInt(s['level'], 1)}'
         : (mode == 'lab' ? 'MODIFIER LAB  ·  LEVEL ${asInt(s['level'], 1)}' : 'STANDARD');
     final reverse = item != null && item['rule'] == 'word';
+    // On a strong Lab background (level 3-4) the small gray text turns white.
+    final strongBg = item != null && kInk[asStr(item['bg'])] != null && asInt(item['bgLevel'], 1) >= 3;
     return Column(
       children: [
         Row(
@@ -1082,37 +1101,44 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         SizedBox(height: 6 * k),
         Text(modeText,
             style: TextStyle(
-                fontSize: 13 * k, fontWeight: FontWeight.w700, color: kMuted, letterSpacing: 1.2)),
+                fontSize: 13 * k,
+                fontWeight: FontWeight.w700,
+                color: strongBg ? Colors.white : kMuted,
+                letterSpacing: 1.2)),
         SizedBox(height: 6 * k),
         // The rule sign "pops" every time the rule changes, so a fast switch is noticed
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 140),
           transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-          child: Pill(
+          // White ring, so the sign stands out on any background color
+          child: Container(
             key: ValueKey(reverse),
-            text: reverse ? 'READ THE WORD' : 'NAME THE INK COLOR',
-            color: reverse ? kReverse : kText,
+            padding: EdgeInsets.all(2 * k),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
+            child: Pill(
+              text: reverse ? 'READ THE WORD' : 'NAME THE INK COLOR',
+              color: reverse ? kReverse : kText,
+            ),
           ),
         ),
         SizedBox(height: 4 * k),
         Expanded(
           // Clean word area (no frame), the same for both rules. The purple
           // "READ THE WORD" sign above still pops when the rule changes.
-          child: Container(
-            child: Stack(
-              children: [
-                if (item != null) Positioned.fill(child: RepaintBoundary(child: WordArea(item: item))),
-                if (_flash.isNotEmpty)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(_flash == 'ok' ? '✓' : '✗',
-                        style: TextStyle(
-                            fontSize: 64 * k,
-                            fontWeight: FontWeight.w900,
-                            color: _flash == 'ok' ? kOkColor : kBadColor)),
-                  ),
-              ],
-            ),
+          child: Stack(
+            children: [
+              if (item != null) Positioned.fill(child: RepaintBoundary(child: WordArea(item: item))),
+              if (_flash.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(_flash == 'ok' ? '✓' : '✗',
+                      style: TextStyle(
+                          fontSize: 64 * k,
+                          fontWeight: FontWeight.w900,
+                          color: _flash == 'ok' ? kOkColor : kBadColor,
+                          shadows: const [Shadow(color: Colors.white, blurRadius: 8)])),
+                ),
+            ],
           ),
         ),
       ],
@@ -1213,7 +1239,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                       ),
                       const Padding(
                         padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-                        child: Text('MODIFIER LAB (BLUE MODE)',
+                        child: Text('MODIFIER LAB (BROWN MODE)',
                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: kMuted)),
                       ),
                       labSwitch('multi', 'Double / Triple Trouble', 'Answer only the word between the arrows'),
@@ -1221,6 +1247,15 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                       labSwitch('prime', 'Negative priming', 'Answer is often the color you just ignored'),
                       labSwitch('motion', 'Moving or disappearing text', 'Scrolls, flashes, or vanishes after 0.7 s'),
                       labSwitch('invert', 'Inverted or rotated text', 'Upside down, vertical, or mirrored'),
+                      labSwitch('lsplash', 'Color splash (Lab)', 'A paint splash in a clashing color behind the words'),
+                      labSwitch('bg', 'Background color', 'The whole screen turns a confusing color. Stronger at higher levels'),
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: Text('HIGH-CONFLICT (RED MODE)',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: kMuted)),
+                      ),
+                      labSwitch('splash', 'Color splash',
+                          'A paint splash in a clashing color behind the word. Bigger at higher levels'),
                       const Padding(
                         padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
                         child: Text('VOICES (HIGH-CONFLICT AND MODIFIER LAB)',
@@ -1265,7 +1300,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                       ),
                       ListTile(
                         dense: true,
-                        leading: Icon(Icons.wifi, color: kInk['blue']),
+                        leading: const Icon(Icons.wifi, color: kAccent),
                         title: const Text('Wi-Fi networks'),
                         subtitle: const Text('Join $kWifiName (password: $kWifiPassword)'),
                         trailing: const Icon(Icons.chevron_right),
@@ -1309,9 +1344,14 @@ class WordArea extends StatefulWidget {
   State<WordArea> createState() => _WordAreaState();
 }
 
-class _WordAreaState extends State<WordArea> with SingleTickerProviderStateMixin {
+// Two animations now (scroll + splash), so TickerProviderStateMixin.
+class _WordAreaState extends State<WordArea> with TickerProviderStateMixin {
   late final AnimationController _scroll =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  // The splash "splats" in: grows past full size and settles (180 ms).
+  late final AnimationController _splat =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 180));
+  late final Animation<double> _pop = CurvedAnimation(parent: _splat, curve: Curves.easeOutBack);
   Timer? _timer;
   bool _visible = true;
   int _seq = -1;
@@ -1334,6 +1374,7 @@ class _WordAreaState extends State<WordArea> with SingleTickerProviderStateMixin
     _visible = true;
     _scroll.stop();
     _scroll.value = 0;
+    if (asStr(widget.item['splash']).isNotEmpty) _splat.forward(from: 0);
     final motion = asStr(widget.item['motion']);
     if (motion == 'scroll') {
       // FIX: start in the middle so the word is readable at once. It used to
@@ -1355,7 +1396,26 @@ class _WordAreaState extends State<WordArea> with SingleTickerProviderStateMixin
   void dispose() {
     _timer?.cancel();
     _scroll.dispose();
+    _splat.dispose();
     super.dispose();
+  }
+
+  /// The word's text. On a splash it gets a white outline, so the ink color
+  /// stays readable even on a close color (red ink on a pink splash).
+  /// [outline] = outline width as a part of the font size (0 = no outline).
+  Widget _label(String text, TextStyle style, double outline) {
+    if (outline <= 0) return Text(text, style: style);
+    final stroke = TextStyle(
+      fontSize: style.fontSize,
+      fontWeight: style.fontWeight,
+      height: style.height,
+      foreground: Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = style.fontSize! * outline
+        ..strokeJoin = StrokeJoin.round
+        ..color = Colors.white,
+    );
+    return Stack(children: [Text(text, style: stroke), Text(text, style: style)]);
   }
 
   Matrix4 _warpMatrix(int style) {
@@ -1371,7 +1431,7 @@ class _WordAreaState extends State<WordArea> with SingleTickerProviderStateMixin
     }
   }
 
-  Widget _word(Map<String, dynamic> w, bool marked, bool multi) {
+  Widget _word(Map<String, dynamic> w, bool marked, bool multi, double outline) {
     final k = uiScale(context);
     final style = TextStyle(
       fontSize: (multi ? 70 : 140) * k,
@@ -1380,7 +1440,7 @@ class _WordAreaState extends State<WordArea> with SingleTickerProviderStateMixin
       height: 1.05,
     );
     final text = asStr(w['text']);
-    if (!marked) return Text(text, style: style);
+    if (!marked) return _label(text, style, outline);
     // Dark arrow icons (not the ▶ ◀ characters, which some phones draw as colored emoji)
     final double size = (multi ? 56 : 90) * k;
     // The text box also holds room for letters that hang below the line (g, y),
@@ -1399,7 +1459,7 @@ class _WordAreaState extends State<WordArea> with SingleTickerProviderStateMixin
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         arrow(Icons.arrow_right),
-        Text(text, style: style),
+        _label(text, style, outline),
         arrow(Icons.arrow_left),
       ],
     );
@@ -1412,10 +1472,19 @@ class _WordAreaState extends State<WordArea> with SingleTickerProviderStateMixin
     final target = asInt(item['target']);
     final multi = words.length > 1;
 
+    // High-Conflict color splash (the ESP32 decides if, which color, how big).
+    final splashColor = kInk[asStr(item['splash'])];
+    final splashSize = asInt(item['splashSize'], 1).clamp(1, 3).toInt();
+    // Thick outline on small splashes (level 1), thinner as it gets harder.
+    final bgLevel = kInk[asStr(item['bg'])] == null ? 0 : asInt(item['bgLevel'], 1).clamp(1, 4).toInt();
+    final splashOutline = splashColor == null ? 0.0 : const [0.0, 0.07, 0.05, 0.035][splashSize];
+    final bgOutline = const [0.0, 0.0, 0.05, 0.05, 0.045][bgLevel]; // pale tint (level 1) needs none
+    final outline = splashOutline > bgOutline ? splashOutline : bgOutline;
+
     Widget content = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (int i = 0; i < words.length; i++) _word(asMap(words[i]), multi && i == target, multi),
+        for (int i = 0; i < words.length; i++) _word(asMap(words[i]), multi && i == target, multi, outline),
       ],
     );
 
@@ -1460,8 +1529,104 @@ class _WordAreaState extends State<WordArea> with SingleTickerProviderStateMixin
       );
     }
 
-    return ClipRect(child: Center(child: content));
+    if (splashColor == null) return ClipRect(child: Center(child: content));
+    // The splash is painted behind the word and does NOT turn with it, so a
+    // rotated or warped word sits on a still splash.
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(
+            painter: SplashPainter(
+              color: splashColor,
+              seed: asInt(item['seq']),
+              size: splashSize,
+              pop: _pop,
+            ),
+          ),
+          Center(child: content),
+        ],
+      ),
+    );
   }
+}
+
+// ---------------------------------------------------------------------------
+// The paint splash: a round body with short rounded lobes and a few drops
+// (a classic paint splash). The shape comes from the word's seq, so it stays the same while the
+// word is on screen and is different for every new word.
+// ---------------------------------------------------------------------------
+class SplashPainter extends CustomPainter {
+  SplashPainter({required this.color, required this.seed, required this.size, required this.pop})
+      : super(repaint: pop);
+  final Color color;
+  final int seed;
+  final int size; // 1 small, 2 medium, 3 huge and off-center
+  final Animation<double> pop; // 0 -> 1 (a little past 1, then back)
+
+  @override
+  void paint(Canvas canvas, Size area) {
+    final t = pop.value;
+    if (t <= 0) return;
+    final rng = Random(seed * 7919 + 13);
+    final w = area.width, h = area.height;
+    final r = h * const [0.0, 0.30, 0.36, 0.44][size];        // body radius
+    final stretch = const [1.0, 1.2, 1.4, 1.7][size];          // wider, to sit behind a wide word
+    final shift = size >= 3                                     // the huge splash lands off-center
+        ? Offset((rng.nextDouble() * 2 - 1) * w * 0.10, (rng.nextDouble() * 2 - 1) * h * 0.08)
+        : Offset.zero;
+    final paint = Paint()
+      ..color = color
+      ..isAntiAlias = true;
+    Offset at(double angle, double dist) => Offset(cos(angle) * dist, sin(angle) * dist);
+    Offset mid(Offset a, Offset b) => (a + b) / 2;
+
+    canvas.save();
+    canvas.translate(w / 2 + shift.dx, h / 2 + shift.dy);
+    canvas.scale(t * stretch, t);
+
+    // 1) The body: a round blob with a slightly wavy edge.
+    const n = 14;
+    final phase = rng.nextDouble() * 2 * pi;
+    final pts = [for (int i = 0; i < n; i++) at(phase + i * 2 * pi / n, r * (0.86 + rng.nextDouble() * 0.14))];
+    final body = Path();
+    final start = mid(pts.last, pts.first);
+    body.moveTo(start.dx, start.dy);
+    for (int i = 0; i < n; i++) {
+      final m = mid(pts[i], pts[(i + 1) % n]);
+      body.quadraticBezierTo(pts[i].dx, pts[i].dy, m.dx, m.dy);
+    }
+    canvas.drawPath(body, paint);
+
+    // 2) Short rounded lobes around the edge: a fat neck out of the body
+    //    ending in a round blob (the classic paint-splash look).
+    final neck = Paint()
+      ..color = color
+      ..isAntiAlias = true
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final lobes = 5 + rng.nextInt(4);
+    for (int i = 0; i < lobes; i++) {
+      final a = phase + (i + rng.nextDouble() * 0.5) * 2 * pi / lobes;
+      final lobeR = r * (0.13 + rng.nextDouble() * 0.09);
+      final dist = r * (0.95 + rng.nextDouble() * 0.25);
+      neck.strokeWidth = lobeR * 1.5;
+      canvas.drawLine(at(a, r * 0.7), at(a, dist), neck);
+      canvas.drawCircle(at(a, dist), lobeR, paint);
+    }
+
+    // 3) A few small drops near the splash.
+    final drops = 3 + rng.nextInt(4);
+    for (int i = 0; i < drops; i++) {
+      final a = rng.nextDouble() * 2 * pi;
+      canvas.drawCircle(at(a, r * (1.35 + rng.nextDouble() * 0.35)), r * (0.05 + rng.nextDouble() * 0.06), paint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(SplashPainter old) =>
+      old.color != color || old.seed != seed || old.size != size || old.pop != pop;
 }
 
 // ---------------------------------------------------------------------------
@@ -1652,7 +1817,7 @@ class LeaderboardDialog extends StatelessWidget {
               Flexible(
                 child: AnimatedBuilder(
                   animation: leaderboard,
-                  builder: (_, __) => TabBarView(
+                  builder: (_, _) => TabBarView(
                     children: [for (final m in kBoardModes) BoardList(entries: leaderboard.sorted(m))],
                   ),
                 ),
@@ -1724,7 +1889,7 @@ class _BoardListState extends State<BoardList> {
                         controller: _scroll,
                         padding: const EdgeInsets.only(bottom: 12),
                         itemCount: entries.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        separatorBuilder: (_, _) => const Divider(height: 1),
                         itemBuilder: (_, i) => Padding(
                           padding: const EdgeInsets.symmetric(vertical: 9),
                           child: _row(
@@ -1887,7 +2052,7 @@ class TestPad extends StatelessWidget {
               width: 84 * k,
               child: PadButton(color: const Color(0xFF6B7280), label: 'MENU', onDown: () => onPress('restart'))),
           SizedBox(width: 14 * k),
-          for (final id in const ['red', 'blue', 'green', 'pink', 'orange', 'purple']) ...[
+          for (final id in const ['red', 'brown', 'green', 'pink', 'orange', 'purple']) ...[
             Expanded(child: PadButton(color: kInk[id]!, onDown: () => onPress(id))),
             if (id != 'purple') gap,
           ],
